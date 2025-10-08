@@ -2,10 +2,13 @@ import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 
 const userSchema = mongoose.Schema({
-	username: {
+	firstname: {
 		type: String,
-		required: true,
-		unique: [true, "Username is already taken"],
+		required: true
+	},
+	lastname: {
+		type: String,
+		required: true
 	},
 	email: {
 		type: String,
@@ -21,18 +24,25 @@ const userSchema = mongoose.Schema({
 		required: true,
 		minLength: [8, "Password must be at least 8 characters"]
 	},
-	favoriteMovies: {
-		type: Array,
+	favoriteProducts: {
+		type: [mongoose.Schema.ObjectId],
+		ref: 'Product',
 		default: [],
 	},
-	favoriteShows: {
-		type: Array,
+	basket: {
+		type: [mongoose.Schema.ObjectId],
+		ref: 'BasketItem',
 		default: [],
 	},
-	searchHistory: {
-		type: Array,
-		default: [],
-	},
+	searchHistory: [
+		{
+			id: { type: String, required: true },
+			image: String,
+			title: String,
+			price: Number,
+			currency: { type: String, default: "USD" },
+		}
+	],
 	refreshToken: {
 		type: String
 	}

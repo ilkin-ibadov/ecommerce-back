@@ -1,133 +1,115 @@
 import User from '../models/user.model.js';
-import { fetchFromTMDB } from '../services/tmdb.service.js';
+import Product from '../models/product.model.js';
+import mongoose from 'mongoose';
+import { convertCurrency } from "../utils/currencyConverter.js";
 
-export const addMovieToFavorites = async (req, res) => {
-    try {
-        const userId = req.user.id;
-        const { movieId } = req.body;
+// Add product to favorites
+export const addProductToFavorites = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { productId } = req.body;
 
-        const user = await User.findById(userId);
-        if (!user) return res.status(404).json({ error: "User not found" });
-
-        if (user.favoriteMovies.includes(movieId)) {
-            return res.status(400).json({ error: "Movie already in favorites" });
-        }
-
-        user.favoriteMovies.push(movieId);
-        await user.save();
-
-        res.status(200).json({ message: "Movie added to favorites", favoriteMovies: user.favoriteMovies });
-    } catch (error) {
-        res.status(500).json({ error: error.message });
+    if (!mongoose.Types.ObjectId.isValid(productId)) {
+      return res.status(400).json({ error: "Invalid product ID" });
     }
+
+    const user = await User.findById(userId);
+    if (!user) return res.status(404).json({ error: "User not found" });
+
+    const product = await Product.findById(productId);
+    if (!product) return res.status(404).json({ error: "Product not found" });
+
+    // Convert both sides to string for safe comparison
+    const alreadyFavorited = user.favoriteProducts.some(
+      id => id.toString() === productId
+    );
+
+    if (alreadyFavorited) {
+      return res.status(400).json({ error: "Product is already in favorites" });
+    }
+
+    user.favoriteProducts.push(productId);
+    await user.save();
+
+    res.status(200).json({
+      message: "Product added to favorites",
+      favoriteProducts: user.favoriteProducts,
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
 };
 
-export const addShowToFavorites = async (req, res) => {
-    try {
-        const userId = req.user.id;
-        const { showId } = req.body;
+// Remove product from favorites
+export const removeProductFromFavorites = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { id } = req.params;
 
-        const user = await User.findById(userId);
-        if (!user) return res.status(404).json({ error: "User not found" });
-
-        if (user.favoriteShows.includes(showId)) {
-            return res.status(400).json({ error: "Show already in favorites" });
-        }
-
-        user.favoriteShows.push(showId);
-        await user.save();
-
-        res.status(200).json({ message: "Show added to favorites", favoriteShows: user.favoriteShows });
-    } catch (error) {
-        res.status(500).json({ error: error.message });
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ error: "Invalid product ID" });
     }
+
+    const user = await User.findById(userId);
+    if (!user) return res.status(404).json({ error: "User not found" });
+
+    // Compare as strings
+    user.favoriteProducts = user.favoriteProducts.filter(
+      i => i.toString() !== id
+    );
+
+    await user.save();
+
+    res.status(200).json({
+      message: "Product removed from favorites",
+      favoriteProducts: user.favoriteProducts,
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
 };
 
-export const removeMovieFromFavorites = async (req, res) => {
-    try {
-        const userId = req.user.id;
-        const { movieId } = req.params;
+// Get all favorite products
+export const getFavoriteProducts = async (req, res) => {
+  try {
+    const { currency = "$" } = req.query;
+    const userId = req.user.id;
 
-        const user = await User.findById(userId);
-        if (!user) return res.status(404).json({ error: "User not found" });
+    const user = await User.findById(userId).select("favoriteProducts");
+    if (!user) return res.status(404).json({ error: "User not found" });
 
-        user.favoriteMovies = user.favoriteMovies.filter(id => id !== movieId);
-        await user.save();
-
-        res.status(200).json({ message: "Movie removed from favorites", favoriteMovies: user.favoriteMovies });
-    } catch (error) {
-        res.status(500).json({ error: error.message });
+    const favoriteProductIds = user.favoriteProducts;
+    if (!favoriteProductIds || favoriteProductIds.length === 0) {
+      return res.status(200).json([]);
     }
-};
 
-export const removeShowFromFavorites = async (req, res) => {
-    try {
-        const userId = req.user.id;
-        const { showId } = req.params;
+    const products = await Product.find({ _id: { $in: favoriteProductIds } });
 
-        const user = await User.findById(userId);
-        if (!user) return res.status(404).json({ error: "User not found" });
-
-        user.favoriteShows = user.favoriteShows.filter(id => id !== showId);
-        await user.save();
-
-        res.status(200).json({ message: "Show removed from favorites", favoriteShows: user.favoriteShows });
-    } catch (error) {
-        res.status(500).json({ error: error.message });
-    }
-};
-
-export const getFavoriteMovies = async (req, res) => {
-    try {
-        const userId = req.user.id;
-
-        const user = await User.findById(userId).select('favoriteMovies');
-        if (!user) return res.status(404).json({ error: "User not found" });
-
-        const favoriteMovieIds = user.favoriteMovies
-
-        const movieDetails = await Promise.all(
-            favoriteMovieIds.map(async (movieId) => {
-                try {
-                    return await fetchFromTMDB(`https://api.themoviedb.org/3/movie/${movieId}?language=en-US`);
-                } catch (error) {
-                    console.error(`Failed to fetch movie with ID ${movieId}:`, error.message);
-                    return null;
-                }
-            })
+    // Convert all products' prices asynchronously
+    const formattedFavorites = await Promise.all(
+      products.map(async (product) => {
+        const productPrice = await convertCurrency(
+          product.price,
+          product.currency,
+          currency
         );
-        const filteredMovies = movieDetails.filter(movie => movie !== null);
 
-        res.status(200).json(filteredMovies);
-    } catch (error) {
-        res.status(500).json({ error: error.message });
-    }
-};
+        // Round up to 2 decimal places
+        const roundedPrice = Math.ceil(productPrice * 100) / 100;
 
+        return {
+          id: product._id,
+          title: product.title,
+          image: product.images?.[0] || null,
+          price: roundedPrice.toFixed(2),
+          currency,
+        };
+      })
+    );
 
-export const getFavoriteShows = async (req, res) => {
-    try {
-        const userId = req.user.id;
-
-        const user = await User.findById(userId).select('favoriteShows');
-        if (!user) return res.status(404).json({ error: "User not found" });
-
-        const favoriteShowIds = user.favoriteShows;
-
-		const showDetails = await Promise.all(
-			favoriteShowIds.map(async (showId) => {
-				try {
-					return await fetchFromTMDB(`https://api.themoviedb.org/3/tv/${showId}?language=en-US`);
-				} catch (error) {
-					console.error(`Failed to fetch TV show with ID ${showId}:`, error.message);
-					return null;
-				}
-			})
-		);
-		const filteredShows = showDetails.filter(show => show !== null);
-
-		res.status(200).json(filteredShows);
-    } catch (error) {
-        res.status(500).json({ error: error.message });
-    }
+    res.status(200).json(formattedFavorites);
+  } catch (error) {
+    console.error("Error fetching favorite products:", error.message);
+    res.status(500).json({ error: error.message });
+  }
 };
